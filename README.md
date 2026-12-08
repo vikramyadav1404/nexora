@@ -1,8 +1,92 @@
 # Nexora
 
+[![CI](https://github.com/vikramyadav1404/nexora/actions/workflows/ci.yml/badge.svg)](https://github.com/vikramyadav1404/nexora/actions/workflows/ci.yml)
+[![Nightly encrypted backup](https://github.com/vikramyadav1404/nexora/actions/workflows/backup.yml/badge.svg)](https://github.com/vikramyadav1404/nexora/actions/workflows/backup.yml)
+![Node](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![Postgres](https://img.shields.io/badge/Supabase-Postgres-3ECF8E?logo=supabase&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
  **Live:** [nexora.vikramyadav.me](https://nexora.vikramyadav.me)
  
 A social feed and Q&A platform built around one constraint: your daily posting allowance is a function of your network size, not your subscription. An account with no connections can post nothing; ten or more connections unlocks unlimited. Consumption and participation precede broadcast, the inverse of how most feeds onboard. Everything else — Spaces, points, subscriptions — gives that constraint something to sit on.
+
+![Nexora](docs/images/hero.png)
+
+## Contents
+
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Architecture](#architecture)
+- [Implemented vs planned](#implemented-vs-planned)
+- [API overview](#api-overview)
+- [Scheduled jobs](#scheduled-jobs)
+- [The security work](#the-security-work)
+- [What's still open](#whats-still-open)
+- [Project structure](#project-structure)
+- [Local setup](#local-setup)
+- [Environment variables](#environment-variables)
+- [Deployment](#deployment)
+- [Documentation](#documentation)
+- [License](#license)
+
+---
+
+## Features
+
+**Social**
+- **Feed** with posts, comments, likes, shares and bookmarks; images and video attached straight to storage
+- **Friends and follows** — friend requests (send, accept, decline, remove) and one-way follows; people suggestions
+- **Onboarding by interest** — new accounts pick interests and follow interest hubs, so there is something to read before there is anything to post
+- **Spaces** — topic hubs to browse and follow
+- **Notifications** — live unread badge over Supabase Realtime, with mark-one and mark-all read
+- **Search** across content, ranked in SQL and typo-tolerant
+- **Profiles** with avatar and cover upload (cropped in the browser)
+
+**Q&A**
+- Ask questions, answer them, vote on both, and accept an answer
+- Points and badges for contributing; a leaderboard; point transfers between users
+- **Challenges** with progress toward each goal, and a check-in
+
+**Network-size posting quota** (`server/db/helpers.js`)
+
+| Connections (friends + follows) | Posts per day |
+|---|---|
+| 0 | 0 |
+| 1 | 1 |
+| 2 – 9 | 2 |
+| 10 or more | Unlimited |
+
+**Plans** (`server/routes/subscriptions.js`) — subscriptions change the daily *question* allowance, never the posting quota.
+
+| Plan | Questions per day |
+|---|---|
+| Free | 1 |
+| Bronze | 5 |
+| Silver | 10 |
+| Gold | Unlimited |
+
+A short free trial of a paid plan is available, and Razorpay handles checkout (test mode).
+
+**Account and safety**
+- Email verification, forgot / change password, a password generator, and account deletion
+- Two-factor sign-in (authenticator-app TOTP plus backup codes)
+- Block users, report content; an admin console for reports, bans, the audit log and stats
+- Optional AI assists: draft an answer, improve a question, suggest tags, summarise a thread, triage moderation
+- Weekly digest email
+- Interface language switch (English, Hindi, Spanish, Portuguese, Chinese, French), light and dark themes, installable as a PWA
+
+## Screenshots
+
+| Landing | Feed |
+|---|---|
+| ![Landing](docs/images/landing.png) | ![Feed](docs/images/feed-light.png) |
+| **Q&A** | **Question** |
+| ![Q&A](docs/images/qa.png) | ![Question](docs/images/question.png) |
+| **Spaces** | **Leaderboard** |
+| ![Spaces](docs/images/spaces.png) | ![Leaderboard](docs/images/leaderboard.png) |
+| **Challenges** | **Mobile** |
+| ![Challenges](docs/images/challenges.png) | ![Mobile](docs/images/mobile.png) |
 
 ---
 
@@ -34,6 +118,8 @@ flowchart LR
     style A fill:#6E56F8,color:#fff,stroke:none
     style PG fill:#3ECF8E,color:#000,stroke:none
 ```
+
+In production the browser never calls the API host directly: `client/vercel.json` rewrites `/api/*` on the frontend's own origin to the API project, so the refresh cookie stays first-party (see `client/.env.production.example` for why `VITE_API_URL` must stay empty).
 
 No Redis, no job queue, no worker. Scheduled work is authenticated HTTP endpoints hit by Vercel Cron; rate limiting is a Postgres table. The whole API is one serverless handler that mounts every router on first invocation and caches the app.
 
@@ -77,6 +163,48 @@ A REST API split into route modules, plus health, readiness and version probes. 
 
 ---
 
+## API overview
+
+Every router is mounted in `server/index.js`. Unless marked otherwise, routes need an access token (`Authorization: Bearer …`).
+
+| Base path | What it covers |
+|---|---|
+| `/api/auth` | Register, login, refresh, logout, current user; TOTP setup / enable / disable / verify and backup codes; email OTP and verification; forgot and change password; password generator; account deletion; Realtime token |
+| `/api/posts` | Feed (keyset-paged), create, like, comment, share, delete |
+| `/api/questions` | List, read, ask, vote, delete |
+| `/api/answers` | Answer a question, vote, accept, delete |
+| `/api/users` | Profiles, search, suggestions, interest catalog and onboarding, follow / unfollow, friend requests, avatar and cover, language change |
+| `/api/spaces` | List Spaces and read one |
+| `/api/challenges` | Challenges with progress toward each goal, and check-in |
+| `/api/rewards` | Leaderboard, point transfers and transfer history |
+| `/api/bookmarks` | List, add, remove |
+| `/api/notifications` | List, mark one read, mark all read |
+| `/api/search` | Ranked full-text search |
+| `/api/subscriptions` | Plans, one-time orders, recurring subscriptions, payment verification, trial, cancel, billing history; Razorpay webhook (HMAC-signed, no session) |
+| `/api/uploads` | Presigned direct-to-storage upload URLs |
+| `/api/media/:bucket/*` | Authorising redirect to a short-lived signed URL (cookie, not header) |
+| `/api/ai` | Optional AI assists (verified email required) |
+| `/api/digests` | The signed-in user's weekly digest, built from their interests |
+| `/api/blocks`, `/api/reports` | Block / unblock, list blocks, report content |
+| `/api/admin` | Reports queue, ban / unban, audit log, stats, user search (admin only) |
+| `/api/client-errors` | Browser error reports (no session, by design) |
+| `/api/cron` | Scheduled jobs (`CRON_SECRET`, not a user session) |
+| `/api/health`, `/api/ready`, `/api/version` | Health with per-table status, readiness probe, running build |
+
+## Scheduled jobs
+
+Vercel's Hobby plan allows two cron jobs, so maintenance is combined into one daily run (`server/vercel.json`).
+
+| Schedule (UTC) | Endpoint | Does |
+|---|---|---|
+| Daily 03:00 | `/api/cron/daily` | Expires abandoned checkouts, clears old rate-limit rows, sweeps orphaned media (behind the 25% breaker), prunes old refresh tokens |
+| Monday 09:00 | `/api/cron/weekly-digest` | Emails the weekly digest |
+| Nightly 02:17 (GitHub Actions) | `.github/workflows/backup.yml` | Full encrypted backup, kept 14 days |
+
+The individual jobs can also be run by hand: `POST /api/cron/sweep-transactions`, `/sweep-rate-limits`, and `/sweep-media` (dry unless confirmed). `/api/cron/keepalive` needs no secret, so a free uptime monitor can keep the database from pausing.
+
+---
+
 ## The security work
 
 Eight findings. What was wrong, why it mattered, what it is now.
@@ -103,7 +231,7 @@ The two that changed how the project works are written up in [docs/decisions/](d
 
 ## What's still open
 
-- **No integration test covers the URL the API actually returns.** Found the hard way. Avatars 401'd in production for four rounds of investigation while every check passed, because `publicAssetUrl` prepended an absolute host — derived from `VERCEL_URL`, so a different one per deploy — to the relative `/api/media/` paths migration 017 had just created. Cross-origin means the host-scoped cookie is not sent, and an `<img>` cannot send an `Authorization` header instead. Every check read the *database* value and requested it directly: the database, the route and the cookie were each correct, and the seam between them was not. Fixed, with tests asserting on serialiser output under the environment conditions production actually has. The lesson generalises past this bug — probing components individually cannot find a fault that lives between them, and a green suite against a failing browser means the suite is blind, not that the browser is odd.
+- **Resolved — no integration test covered the URL the API actually returns** (now covered by `server/test/mediaUrlContract.test.mjs`). Found the hard way. Avatars 401'd in production for four rounds of investigation while every check passed, because `publicAssetUrl` prepended an absolute host — derived from `VERCEL_URL`, so a different one per deploy — to the relative `/api/media/` paths migration 017 had just created. Cross-origin means the host-scoped cookie is not sent, and an `<img>` cannot send an `Authorization` header instead. Every check read the *database* value and requested it directly: the database, the route and the cookie were each correct, and the seam between them was not. Fixed, with tests asserting on serialiser output under the environment conditions production actually has. The lesson generalises past this bug — probing components individually cannot find a fault that lives between them, and a green suite against a failing browser means the suite is blind, not that the browser is odd.
 - **`storage_key` is empty** for rows written before migration 011 and by the multipart path; those objects can never be swept.
 - **Video is stored, never transcoded.**
 - **Staging is paused.** The `nexora-staging` Supabase project pauses after a week idle on the free tier, so it is not yet a step before production.
@@ -116,7 +244,38 @@ The two that changed how the project works are written up in [docs/decisions/](d
 
 ---
 
+## Project structure
+
+```
+nexora/
+├── client/                 React 19 + Vite SPA
+│   ├── src/pages/          one file per route
+│   ├── src/components/     shared UI (ui/ holds the primitives)
+│   ├── src/hooks/          infinite scroll, optimistic updates, unread count, …
+│   ├── src/services/       API client, Realtime, uploads
+│   ├── src/i18n/           interface translations
+│   ├── e2e/                Playwright specs and the stateful mock API
+│   ├── scripts/check-env.js  build-time guard against leaked secrets
+│   └── vercel.json         static hosting + /api rewrite
+├── server/                 Express API (CommonJS)
+│   ├── index.js            boot checks, middleware, router mounting, serverless handler
+│   ├── routes/             one router per resource
+│   ├── middleware/         auth, admin, Postgres-backed rate limits, verified-email gate
+│   ├── utils/              tokens, TOTP, storage, quota, observability, …
+│   ├── db/migrations/      numbered raw-SQL migrations
+│   ├── scripts/            backup, migration runner, smoke, schema and bucket checks
+│   ├── test/               Vitest + Supertest suite (fake Supabase in test/helpers)
+│   └── vercel.json         serverless build + cron schedule
+├── docs/                   decisions (ADRs), runbooks, retrospective, screenshots
+├── deploy/render.yaml      alternative Render blueprint for the API
+└── .github/workflows/      CI and nightly encrypted backup
+```
+
+---
+
 ## Local setup
+
+**Prerequisites:** Node 20+, and a Supabase project (the free tier is enough).
 
 ```bash
 npm run install-all
@@ -136,6 +295,71 @@ cd client && npm run check:env       # fails if a secret is exposed to the build
 ```
 
 The server suite injects a fake PostgREST client that also stubs Storage, so nothing touches a real database. Coverage is weighted toward what is expensive to get wrong: payment signature verification, TOTP vectors, refresh-token rotation and reuse detection, query counts asserted flat against N+1, and the error contract. Each guard was mutation-checked — remove it, confirm its test goes red.
+
+On Windows, `start.bat` opens the server and client in two terminals. Other useful scripts: `npm run check` at the root (lint, build, smoke), `cd server && npm run verify:supabase` (schema check), `npm run verify:functions` (race-guard functions present).
+
+---
+
+## Environment variables
+
+`server/.env.example` and `client/.env.example` are the source of truth and explain each value. Summary:
+
+**Server — required**
+
+| Variable | Purpose |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Database and storage. The server refuses to start without them |
+| `JWT_SECRET` | Signs access tokens; 32+ characters, checked at boot |
+| `CLIENT_URL` | Frontend origin(s), comma-separated; feeds the CORS allowlist |
+
+**Server — optional**
+
+| Variable | Purpose |
+|---|---|
+| `CORS_EXTRA_ORIGINS` | Extra exact origins (e.g. a preview deploy) |
+| `USE_SUPABASE_STORAGE` | `true` to store media in Supabase Storage |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Payments; placeholder keys mean mock checkout (refused in production) |
+| `RAZORPAY_PLAN_BRONZE`, `_SILVER`, `_GOLD` | Razorpay plan ids; a plan with one renews monthly |
+| `ALLOW_MOCK_PAYMENTS` | `true` re-opens mock checkout in production, for staging only |
+| `ANTHROPIC_API_KEY` | Enables AI assists |
+| `SUPABASE_JWT_SECRET` | Mints short-lived Realtime tokens |
+| `MFA_SECRET_KEY` | Encrypts stored TOTP secrets; set before real users enrol |
+| `CRON_SECRET` | Authenticates the scheduled jobs |
+| `EMAIL_USER`, `EMAIL_PASS` | SMTP for verification and digest mail |
+| `APP_ENV` | `production`, `staging`, … (not `NODE_ENV`) |
+| `SENTRY_DSN` | Error monitoring |
+| `PUBLIC_API_URL` | Stable absolute API URL, only if something needs one |
+| `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL_DAYS` | Session lifetimes (defaults 15m / 30 days) |
+| `RATE_LIMIT_API`, `_AUTH`, `_SENSITIVE`, `_WRITE`, `_AI`, `_UPLOAD` | Rate-limit overrides |
+| `BACKUP_PASSPHRASE` | Encrypts backups (`npm run backup`) |
+
+**Client**
+
+| Variable | Purpose |
+|---|---|
+| `VITE_API_URL` | Leave empty — dev uses the Vite proxy, production uses the Vercel rewrite |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Live notifications (anon key only, never service role) |
+| `VITE_ENVIRONMENT` | Build label; anything other than `production` shows the environment banner |
+
+---
+
+## Deployment
+
+Two Vercel projects deploy from `main`: the client (static Vite build) and the API (`server/`, one serverless handler plus cron). The full runbook is [docs/deploy.md](docs/deploy.md); [docs/staging.md](docs/staging.md) covers the staging project and [docs/go-live.md](docs/go-live.md) the launch checklist. `deploy/render.yaml` is an alternative blueprint for running the API as a long-lived process on Render.
+
+CI (`.github/workflows/ci.yml`) runs on every push and pull request to `main`: server tests, SQL contract tests against a real Postgres 16, client tests + lint + build, Playwright end-to-end, and a migration sanity check.
+
+## Documentation
+
+- **Architecture decisions** — [docs/decisions/](docs/decisions/)
+  - [0001 — User serialisation is an allowlist](docs/decisions/0001-user-serialisation-is-an-allowlist.md)
+  - [0002 — A linter is only worth what it is configured to catch](docs/decisions/0002-lint-must-be-configured-to-look.md)
+  - [0003 — "The check passed" and "the check ran" are different claims](docs/decisions/0003-verify-that-the-check-ran.md)
+  - [0004 — A fake may not be the only thing that runs the logic](docs/decisions/0004-a-fake-may-not-be-the-only-thing-that-runs-the-logic.md)
+  - [0005 — A connection proves something is listening, not which thing](docs/decisions/0005-a-connection-proves-something-is-listening-not-which-thing.md)
+  - [0006 — Keep the racy fallbacks for now, on purpose](docs/decisions/0006-keep-the-racy-fallbacks-until-production-is-watched.md)
+- [What a month of audits found](docs/retrospective-2026-08.md)
+- [Supabase setup](docs/supabase-setup.md) · [Naming conventions](docs/naming-conventions.md) · [Turning Nexora into a phone app](docs/mobile-app.md)
 
 ---
 
