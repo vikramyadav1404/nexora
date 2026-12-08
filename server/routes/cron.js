@@ -366,13 +366,18 @@ async function sweepOrphanedMedia({ dryRun = false, force = false } = {}) {
 /* ── routes ──────────────────────────────────────────────── */
 
 /**
- * POST /api/cron/daily — cron slot 1 of 2.
+ * GET|POST /api/cron/daily — cron slot 1 of 2.
+ *
+ * Both methods, on purpose. Vercel Cron triggers a job with an HTTP GET, so a
+ * POST-only route answered every scheduled run with the catch-all 404 and the
+ * job never ran. POST stays for manual runs (curl, scripts). The secret is the
+ * authentication either way, so accepting GET widens nothing.
  *
  * Runs all maintenance in one job, and by querying the database daily it also
  * keeps the Supabase project from going idle. One job failing does not stop
  * the others; the response reports each independently.
  */
-router.post('/daily', async (req, res) => {
+async function runDaily(req, res) {
   if (!authorize(req, res)) return;
 
   const result = {
@@ -405,17 +410,21 @@ router.post('/daily', async (req, res) => {
 
   // 207 = partial success, so a failure is visible in Vercel's cron log.
   res.status(result.ok ? 200 : 207).json(result);
-});
+}
+router.get('/daily', runDaily);
+router.post('/daily', runDaily);
 
-/** POST /api/cron/weekly-digest — cron slot 2 of 2. */
-router.post('/weekly-digest', async (req, res) => {
+/** GET|POST /api/cron/weekly-digest — cron slot 2 of 2. GET for the same reason as /daily. */
+async function runWeeklyDigest(req, res) {
   if (!authorize(req, res)) return;
   try {
     res.json(await weeklyDigest());
   } catch (err) {
     sendError(res, err, req, 'Digest run failed');
   }
-});
+}
+router.get('/weekly-digest', runWeeklyDigest);
+router.post('/weekly-digest', runWeeklyDigest);
 
 /**
  * ANY /api/cron/keepalive
