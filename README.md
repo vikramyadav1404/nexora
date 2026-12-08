@@ -11,7 +11,9 @@
  
 A social feed and Q&A platform built around one constraint: your daily posting allowance is a function of your network size, not your subscription. An account with no connections can post nothing; ten or more connections unlocks unlimited. Consumption and participation precede broadcast, the inverse of how most feeds onboard. Everything else — Spaces, points, subscriptions — gives that constraint something to sit on.
 
-![Nexora](docs/images/hero.png)
+![Nexora demo: log in, the feed, publishing a post, Q&A and the leaderboard](docs/images/demo.gif)
+
+<sub>Demo recorded against made-up data — every name in it is fictional.</sub>
 
 ## Highlights
 
@@ -39,6 +41,8 @@ A social feed and Q&A platform built around one constraint: your daily posting a
 ---
 
 ## Screenshots
+
+![Nexora](docs/images/hero.png)
 
 | Landing | Feed |
 |---|---|
