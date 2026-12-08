@@ -23,6 +23,13 @@ import { resolveFixture } from './fixtures.js';
 /** Requests the harness saw, so a test can assert what a page asked for. */
 export const requests = [];
 
+/**
+ * Whether the next render boots signed in. The public pages (landing, login,
+ * register) redirect a signed-in user away, so they can only be mounted with
+ * no session -- which, for the real AuthProvider, means the refresh call fails.
+ */
+export const session = { signedIn: true };
+
 /** A minimal axios stand-in: only what the app actually calls. */
 function makeApiMock() {
   const respond = (url) => Promise.resolve({ data: resolveFixture(url), status: 200 });
@@ -40,8 +47,10 @@ function makeApiMock() {
 
   return {
     default: api,
-    refreshAccessToken: () => Promise.resolve('test-access-token'),
-    getAccessToken: () => 'test-access-token',
+    refreshAccessToken: () => (session.signedIn
+      ? Promise.resolve('test-access-token')
+      : Promise.reject(Object.assign(new Error('no session'), { response: { status: 401 } }))),
+    getAccessToken: () => (session.signedIn ? 'test-access-token' : null),
     setAccessToken: () => {},
     baseURL: ''
   };

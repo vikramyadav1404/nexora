@@ -19,8 +19,11 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
-import { apiMock, installBrowserStubs, goTo, boundaryRendered, requests } from './harness.jsx';
-import { ME, OTHER, FIXTURES } from './fixtures.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { cwd } from 'node:process';
+import { apiMock, installBrowserStubs, goTo, boundaryRendered, requests, session } from './harness.jsx';
+import { ME, OTHER, QUESTION_ID, FIXTURES } from './fixtures.js';
 
 // Hoisted by vitest, so the app's own import of this module is replaced before
 // any page is loaded.
@@ -35,6 +38,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   requests.length = 0;
+  session.signedIn = true;
 });
 
 afterEach(() => {
@@ -69,12 +73,21 @@ const ROUTES = [
   ['/challenges', /challenge|streak/i],
   ['/admin', /admin|report|stat/i],
   ['/terms', /terms/i],
-  ['/privacy', /privacy/i]
+  ['/privacy', /privacy/i],
+  [`/qa/${QUESTION_ID}`, /How does the quota work/i],
+  ['/onboarding', /What are you into/i, { root: 'h1' }],
+  // Public pages redirect a signed-in user, so these boot with no session.
+  ['/', /Then broadcast/i, { signedIn: false, root: '.auth-shell' }],
+  ['/login', /Welcome back/i, { signedIn: false, root: '.auth-shell' }],
+  ['/register', /Sign Up/i, { signedIn: false, root: '.auth-shell' }],
+  ['/forgot-password', /Find Your Account/i, { signedIn: false, root: '.auth-shell' }]
 ];
 
 describe('every route mounts without dying', () => {
-  for (const [path, marker] of ROUTES) {
+  for (const [path, marker, opts = {}] of ROUTES) {
     it(`REGRESSION: ${path} renders`, async () => {
+      session.signedIn = opts.signedIn !== false;
+      const root = opts.root || '.page-container';
       const errors = [];
       vi.spyOn(console, 'error').mockImplementation((...a) => errors.push(a.join(' ')));
 
@@ -115,12 +128,36 @@ describe('every route mounts without dying', () => {
        * nothing has no .page-container, so this fails before the text match.
        */
       await waitFor(() => {
-        const page = container.querySelector('.page-container');
-        expect(page, `${path} rendered no .page-container — the page did not mount`).toBeTruthy();
+        const page = container.querySelector(root);
+        expect(page, `${path} rendered no ${root} — the page did not mount`).toBeTruthy();
         expect(page.textContent).toMatch(marker);
       }, { timeout: 5000 });
     }, 20000);
   }
+});
+
+/*
+ * The table above is only worth something if it is complete. It was not: six
+ * routes in App.jsx (the public pages, /onboarding and /qa/:id) were never
+ * mounted, while this file's name claimed every route. So every path declared
+ * in App.jsx must match an entry above, and a new route fails here until it is
+ * added -- the list cannot quietly fall behind again.
+ */
+describe('the route table covers App.jsx', () => {
+  it('REGRESSION: every <Route path> in App.jsx is mounted above', () => {
+    const appSource = readFileSync(resolve(cwd(), 'src/App.jsx'), 'utf8');
+    const declared = [...appSource.matchAll(/<Route\s+path="([^"]+)"/g)]
+      .map((m) => m[1])
+      .filter((p) => p !== '*');
+    expect(declared.length).toBeGreaterThan(0);
+
+    const tested = ROUTES.map(([p]) => p);
+    const missing = declared.filter((pattern) => {
+      const re = new RegExp(`^${pattern.replace(/:[^/]+/g, '[^/]+')}$`);
+      return !tested.some((p) => re.test(p));
+    });
+    expect(missing, `routes in App.jsx with no smoke test: ${missing.join(', ')}`).toEqual([]);
+  });
 });
 
 describe('the harness itself', () => {
