@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { getSupabase } = require('../db/supabase');
 const { sendEmail } = require('../utils/email');
 const { sendError } = require('../utils/respond');
+const { alertJobProblems, problemsIn } = require('../utils/jobAlerts');
 
 /**
  * Scheduled jobs, triggered by Vercel Cron (see server/vercel.json).
@@ -12,8 +13,9 @@ const { sendError } = require('../utils/respond');
  * when a user clicked a button and returned JSON to the browser rather than
  * emailing anyone, and abandoned checkouts sat in `pending` forever.
  *
- * Budget note: Vercel's free Hobby plan allows only TWO cron jobs, so the
- * maintenance work is combined into one daily job rather than one slot each.
+ * Budget note: on Vercel's Hobby plan a cron job runs at most once a day, and
+ * may fire anywhere within its scheduled hour, so the maintenance work is
+ * combined into one daily job rather than scheduled separately.
  *
  * These are not behind `protect` — the caller is Vercel, not a user — so a
  * shared secret is the authentication.
@@ -408,6 +410,10 @@ async function runDaily(req, res) {
     }
   }
 
+  // Awaited before responding: on Vercel, work after the response may never run.
+  const alert = await alertJobProblems('daily', problemsIn(result));
+  result.alerted = alert.alerted;
+
   // 207 = partial success, so a failure is visible in Vercel's cron log.
   res.status(result.ok ? 200 : 207).json(result);
 }
@@ -420,6 +426,7 @@ async function runWeeklyDigest(req, res) {
   try {
     res.json(await weeklyDigest());
   } catch (err) {
+    await alertJobProblems('weekly-digest', [`weeklyDigest: ${err.message}`]);
     sendError(res, err, req, 'Digest run failed');
   }
 }
