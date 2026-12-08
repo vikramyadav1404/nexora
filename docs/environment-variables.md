@@ -25,6 +25,7 @@ Moved from the README.
 | `SUPABASE_JWT_SECRET` | Mints short-lived Realtime tokens |
 | `MFA_SECRET_KEY` | Encrypts stored TOTP secrets; set before real users enrol |
 | `CRON_SECRET` | Authenticates the scheduled jobs |
+| `ALERT_EMAIL` | Where scheduled-job alerts go (defaults to `EMAIL_USER`) |
 | `EMAIL_USER`, `EMAIL_PASS` | SMTP for verification and digest mail |
 | `APP_ENV` | `production`, `staging`, … (not `NODE_ENV`) |
 | `SENTRY_DSN` | Error monitoring |

@@ -374,9 +374,9 @@ async function startServer(opts = {}) {
    * asyncHandler already routes through it, so the obvious reading was that
    * this handler was unreachable.
    *
-   * It is not. Fifteen real routes are not wrapped in asyncHandler and land
-   * here: all five of ai.js, all four of cron.js, five in users.js, three in
-   * auth.js, two in subscriptions.js, one in posts.js. A handler that is only
+   * It is not. A number of real routes are not wrapped in asyncHandler and
+   * land here directly (ai.js and cron.js among them, and some in users.js,
+   * auth.js, subscriptions.js and posts.js). A handler that is only
    * correct on the wrapped routes is the same partial-coverage problem that
    * produced the bug -- so the fix is one decision covering both paths, rather
    * than a list of routes to keep in sync. The list is what went stale.
