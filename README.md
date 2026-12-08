@@ -34,6 +34,7 @@ A social feed and Q&A platform built around one constraint: your daily posting a
 - [Security work](#security-work)
 - [What's still open](#whats-still-open)
 - [My role and how this was built](#my-role-and-how-this-was-built)
+- [What I learned](#what-i-learned)
 - [Local setup](#local-setup)
 - [Documentation](#documentation)
 - [License](#license)
@@ -200,6 +201,15 @@ Eight findings from auditing my own codebase, each fixed. The full write-up — 
 Solo project: I designed the product rules and data model, built the client and API, wrote the migrations and tests, set up CI and deployment, and ran the security audit above.
 
 I used Claude (Anthropic) as a coding assistant during development, for parts of the implementation, tests, debugging and review. The product rules, architecture and security decisions are mine and are recorded in the ADRs; I reviewed and tested every change before merging and can walk through any part of the codebase.
+
+---
+
+## What I learned
+
+- **Test a scheduled job the way the scheduler calls it.** The nightly maintenance and the weekly digest never ran on schedule: Vercel Cron triggers jobs with a GET, and the routes only accepted POST. Calling them by hand with POST worked, so nothing looked wrong. The routes now accept both, and a test reads the cron paths from `server/vercel.json` and checks that each one answers a GET.
+- **A failure to read data must never be treated as "no data".** The media sweep compares stored files with the keys the database still references. When that lookup failed, the error became an empty list, and against an empty list every file looks orphaned. A failed lookup now throws, the manual sweep is dry by default, and a circuit breaker refuses any run shaped like a mass deletion.
+- **A green check is not the same as a check that ran.** At one point CI never ran the client tests, the SQL contract suite skipped itself because no database URL was set, and a billing test depended on a hardcoded date, so it started failing on its own once that date passed. [ADR 0003](docs/decisions/0003-verify-that-the-check-ran.md) makes it a rule that a check is not trusted until its failure path has been seen; the contract suite now fails instead of skipping, and the test dates are relative to today.
+- **Each component can be correct while the seam between them is wrong.** Avatars failed in production while every individual check passed: the API returned absolute URLs on a different host, so the browser never sent the media cookie. Probing the database, the route and the cookie one at a time could not find it; a test on the URL the API actually returns now does.
 
 ---
 
