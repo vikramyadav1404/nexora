@@ -11,3 +11,5 @@ On Vercel's Hobby plan a cron job runs at most once a day and may fire anywhere 
 | Nightly 02:17 (GitHub Actions) | `.github/workflows/backup.yml` | Full encrypted backup, kept 14 days |
 
 The individual jobs can also be run by hand: `POST /api/cron/sweep-transactions`, `/sweep-rate-limits`, and `/sweep-media` (dry unless confirmed). `/api/cron/keepalive` needs no secret, so a free uptime monitor can keep the database from pausing.
+
+When a scheduled job fails, or the media sweep's circuit breaker refuses a run, the job logs a structured `scheduled-job-problem` line, reports to Sentry if `SENTRY_DSN` is set, and emails `ALERT_EMAIL` (or `EMAIL_USER`). See `server/utils/jobAlerts.js`.
