@@ -21,6 +21,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { cwd } from 'node:process';
 import { apiMock, installBrowserStubs, goTo, boundaryRendered, requests, session } from './harness.jsx';
 import { ME, OTHER, QUESTION_ID, FIXTURES } from './fixtures.js';
 
@@ -144,7 +145,7 @@ describe('every route mounts without dying', () => {
  */
 describe('the route table covers App.jsx', () => {
   it('REGRESSION: every <Route path> in App.jsx is mounted above', () => {
-    const appSource = readFileSync(resolve(process.cwd(), 'src/App.jsx'), 'utf8');
+    const appSource = readFileSync(resolve(cwd(), 'src/App.jsx'), 'utf8');
     const declared = [...appSource.matchAll(/<Route\s+path="([^"]+)"/g)]
       .map((m) => m[1])
       .filter((p) => p !== '*');
