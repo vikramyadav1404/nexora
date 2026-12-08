@@ -143,7 +143,15 @@ run('recurring billing events (migration 024, real Postgres)', () => {
   });
 
   const DAY = 86400000;
-  const T0 = Date.UTC(2026, 10, 1);
+  /*
+   * Midnight UTC yesterday, not a fixed date. These tests need T0 in the recent
+   * past and T0 + 33 days in the future: a charge for a period that has already
+   * ended grants access until now(), not until end + grace, and that is the
+   * correct behaviour. T0 was hardcoded to 2026-11-01, so on 2026-12-04 the
+   * expected expiry slipped into the past and two tests started failing on
+   * every branch, with no code change behind it.
+   */
+  const T0 = Math.floor(Date.now() / DAY) * DAY - DAY;
   const iso = (ms) => new Date(ms).toISOString();
 
   async function reset() {
